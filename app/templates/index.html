@@ -1,0 +1,199 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Prédiction ionosphere — réseau de neurones</title>
+  <!-- Tailwind via Play CDN : pas d'étape de build (nécessite le réseau au chargement). -->
+  <script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="bg-slate-100 text-slate-800 min-h-screen">
+  <div class="max-w-4xl mx-auto px-4 py-8">
+
+    <header class="mb-6">
+      <h1 class="text-3xl font-bold text-slate-900">Prédiction « ionosphere »</h1>
+      <p class="text-slate-600 mt-1">
+        Saisissez les 34 attributs d'une mesure radar ; le réseau de neurones
+        prédit <span class="font-semibold text-emerald-700">g</span> (structure
+        détectée) ou <span class="font-semibold text-rose-700">b</span> (aucune).
+      </p>
+      <p id="infos-modele" class="text-sm text-slate-500 mt-2"></p>
+    </header>
+
+    <!-- Barre d'actions : coller une ligne / charger un exemple / vider -->
+    <section class="bg-white rounded-xl shadow-sm p-5 mb-6">
+      <label class="block text-sm font-medium text-slate-700 mb-1">
+        Coller une ligne (34 valeurs séparées par des virgules, comme dans
+        <code>ionosphere.data</code>)
+      </label>
+      <textarea id="ligne-collee" rows="2"
+        class="w-full border border-slate-300 rounded-lg p-2 text-sm font-mono focus:ring-2 focus:ring-blue-400 focus:outline-none"
+        placeholder="1,0,0.99539,-0.05889,0.85243, ... (34 nombres)"></textarea>
+      <div class="flex flex-wrap gap-2 mt-3">
+        <button id="btn-remplir-depuis-ligne"
+          class="px-3 py-2 text-sm rounded-lg bg-blue-600 text-white hover:bg-blue-700">
+          Remplir les champs depuis la ligne
+        </button>
+        <button id="btn-exemple"
+          class="px-3 py-2 text-sm rounded-lg bg-slate-200 text-slate-800 hover:bg-slate-300">
+          Charger un exemple du dataset
+        </button>
+        <button id="btn-vider"
+          class="px-3 py-2 text-sm rounded-lg bg-slate-200 text-slate-800 hover:bg-slate-300">
+          Vider
+        </button>
+        <span id="info-exemple" class="text-sm text-slate-500 self-center"></span>
+      </div>
+    </section>
+
+    <!-- Formulaire des 34 attributs -->
+    <section class="bg-white rounded-xl shadow-sm p-5 mb-6">
+      <h2 class="text-lg font-semibold text-slate-900 mb-3">Les 34 attributs</h2>
+      <div id="grille-champs"
+        class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-3"></div>
+
+      <div class="mt-5">
+        <button id="btn-predire"
+          class="px-5 py-2.5 rounded-lg bg-emerald-600 text-white font-medium hover:bg-emerald-700">
+          Prédire
+        </button>
+      </div>
+    </section>
+
+    <!-- Carte résultat -->
+    <section id="carte-resultat" class="hidden bg-white rounded-xl shadow-sm p-5">
+      <h2 class="text-lg font-semibold text-slate-900 mb-3">Résultat</h2>
+      <div class="flex items-center gap-4">
+        <div id="badge-classe"
+          class="w-16 h-16 rounded-full flex items-center justify-center text-2xl font-bold"></div>
+        <div class="flex-1">
+          <p id="libelle-classe" class="font-medium text-slate-900"></p>
+          <div class="mt-2">
+            <div class="flex justify-between text-xs text-slate-500 mb-1">
+              <span>Probabilité de la classe « g »</span>
+              <span id="valeur-proba"></span>
+            </div>
+            <div class="w-full bg-slate-200 rounded-full h-3">
+              <div id="barre-proba" class="h-3 rounded-full transition-all"></div>
+            </div>
+          </div>
+          <p id="confiance" class="text-sm text-slate-600 mt-2"></p>
+        </div>
+      </div>
+    </section>
+
+    <p id="message-erreur" class="hidden mt-4 text-sm text-rose-700 bg-rose-50 border border-rose-200 rounded-lg p-3"></p>
+  </div>
+
+  <script>
+    const N_ATTRIBUTS = 34;
+    const grille = document.getElementById("grille-champs");
+
+    // Construit les 34 champs numérotés.
+    for (let i = 0; i < N_ATTRIBUTS; i++) {
+      const bloc = document.createElement("div");
+      bloc.innerHTML = `
+        <label class="block text-xs text-slate-500 mb-0.5">attr ${i + 1}</label>
+        <input type="number" step="any" data-index="${i}"
+          class="champ w-full border border-slate-300 rounded-md px-2 py-1 text-sm focus:ring-2 focus:ring-blue-400 focus:outline-none" />`;
+      grille.appendChild(bloc);
+    }
+    const champs = [...document.querySelectorAll(".champ")];
+
+    function lireValeurs() {
+      return champs.map((c) => c.value.trim() === "" ? NaN : parseFloat(c.value));
+    }
+    function ecrireValeurs(valeurs) {
+      champs.forEach((c, i) => (c.value = valeurs[i] ?? ""));
+    }
+    function afficherErreur(msg) {
+      const el = document.getElementById("message-erreur");
+      el.textContent = msg;
+      el.classList.remove("hidden");
+    }
+    function cacherErreur() {
+      document.getElementById("message-erreur").classList.add("hidden");
+    }
+
+    // Charge les infos du modèle (précision attendue) au démarrage.
+    fetch("/infos").then((r) => r.json()).then((m) => {
+      if (m.error) return;
+      const acc = (m.accuracy_validation * 100).toFixed(1);
+      document.getElementById("infos-modele").textContent =
+        `Modèle : ${m.n_neurones_caches} neurones cachés, η = ${m.taux_apprentissage}, ` +
+        `${m.epoques} itérations · précision attendue ≈ ${acc}% (sur données jamais vues).`;
+    });
+
+    // Remplir depuis la ligne collée.
+    document.getElementById("btn-remplir-depuis-ligne").addEventListener("click", () => {
+      cacherErreur();
+      const brut = document.getElementById("ligne-collee").value.trim();
+      if (!brut) return afficherErreur("Collez d'abord une ligne de 34 valeurs.");
+      const valeurs = brut.split(",").map((v) => parseFloat(v.trim()));
+      if (valeurs.length !== N_ATTRIBUTS) {
+        return afficherErreur(`${N_ATTRIBUTS} valeurs attendues, ${valeurs.length} trouvées.`);
+      }
+      ecrireValeurs(valeurs);
+      document.getElementById("info-exemple").textContent = "";
+    });
+
+    // Charger un exemple du dataset.
+    document.getElementById("btn-exemple").addEventListener("click", async () => {
+      cacherErreur();
+      const r = await fetch("/exemples/aleatoire");
+      const ex = await r.json();
+      if (ex.error) return afficherErreur(ex.message);
+      ecrireValeurs(ex.attributs);
+      document.getElementById("info-exemple").textContent =
+        `Exemple chargé — vraie classe : « ${ex.vraie_classe} » (à comparer à la prédiction).`;
+    });
+
+    // Vider.
+    document.getElementById("btn-vider").addEventListener("click", () => {
+      champs.forEach((c) => (c.value = ""));
+      document.getElementById("info-exemple").textContent = "";
+      document.getElementById("carte-resultat").classList.add("hidden");
+      cacherErreur();
+    });
+
+    // Prédire.
+    document.getElementById("btn-predire").addEventListener("click", async () => {
+      cacherErreur();
+      const valeurs = lireValeurs();
+      if (valeurs.some((v) => Number.isNaN(v))) {
+        return afficherErreur("Tous les champs doivent être remplis avec des nombres.");
+      }
+      const r = await fetch("/predictions", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ attributs: valeurs }),
+      });
+      const res = await r.json();
+      if (!r.ok || res.error) {
+        return afficherErreur(res.message || "Erreur lors de la prédiction.");
+      }
+      afficherResultat(res);
+    });
+
+    function afficherResultat(res) {
+      document.getElementById("carte-resultat").classList.remove("hidden");
+      const bon = res.classe === "g";
+      const badge = document.getElementById("badge-classe");
+      badge.textContent = res.classe;
+      badge.className =
+        "w-16 h-16 rounded-full flex items-center justify-center text-2xl font-bold " +
+        (bon ? "bg-emerald-100 text-emerald-700" : "bg-rose-100 text-rose-700");
+      document.getElementById("libelle-classe").textContent = res.libelle;
+
+      const pct = (res.probabilite_good * 100).toFixed(1);
+      document.getElementById("valeur-proba").textContent = pct + "%";
+      const barre = document.getElementById("barre-proba");
+      barre.style.width = pct + "%";
+      barre.className = "h-3 rounded-full transition-all " + (bon ? "bg-emerald-500" : "bg-rose-500");
+
+      document.getElementById("confiance").textContent =
+        `Confiance dans la classe « ${res.classe} » : ${(res.confiance * 100).toFixed(1)}%.`;
+    }
+  </script>
+</body>
+</html>

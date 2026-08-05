@@ -1,0 +1,38 @@
+{
+  "n_neurones_caches": 21,
+  "taux_apprentissage": 0.5,
+  "epoques": 1000,
+  "n_attributs": 34,
+  "seuil_decision": 0.5,
+  "accuracy_validation": 0.9437,
+  "accuracy_apprentissage": 0.9393,
+  "accuracy_toutes_donnees": 0.9487,
+  "evaluation_validation": {
+    "accuracy": 0.9437,
+    "accuracy_baseline": 0.6479,
+    "matrice_confusion": {
+      "vn": 21,
+      "fp": 4,
+      "fn": 0,
+      "vp": 46
+    },
+    "metriques_par_classe": {
+      "b": {
+        "precision": 1.0,
+        "rappel": 0.84,
+        "f1": 0.913
+      },
+      "g": {
+        "precision": 0.92,
+        "rappel": 1.0,
+        "f1": 0.9583
+      }
+    }
+  },
+  "libelles_classes": {
+    "g": "good — le radar a détecté une structure dans l'ionosphère",
+    "b": "bad — pas de structure détectée (signal traversant)"
+  },
+  "date_entrainement": "2026-08-04T23:07:52+00:00",
+  "backend_keras": "torch"
+}

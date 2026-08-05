@@ -1,0 +1,15 @@
+# Normalise les fins de ligne : LF dans le depot, natif dans la copie de travail.
+* text=auto
+
+# Types textuels explicites (evite toute detection hasardeuse).
+*.py     text diff=python
+*.md     text
+*.txt    text
+*.csv    text
+*.json   text
+*.html   text
+*.data   text
+
+# Types binaires : jamais de conversion de fins de ligne.
+*.png    binary
+*.keras  binary
